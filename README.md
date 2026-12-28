@@ -38,7 +38,9 @@ cd deskwell
 cargo run
 ```
 
-For now, this prints the activity DeskWell detects on your PC. The timer and the popup come next.
+For now, this runs in the terminal and prints the activity it detects and the reminders. The popup and the tray icon come next.
+
+To see a reminder after 1 minute instead of 35, run `cargo run -- 1`.
 
 ## Privacy
 
@@ -62,7 +64,8 @@ Ideas and bug reports are welcome. Please [open an issue](../../issues) to start
 | Path | What it does |
 |---|---|
 | `src/main.rs` | Starts the app |
-| `src/signals/` | Detects input, microphone use, video, and the lock screen |
+| `src/signals/` | Detects input, calls, video, and the lock screen |
+| `src/rules/` | Decides what counts as a break and when to remind. No Windows code |
 
 Before you open a pull request, run the same checks as CI:
 
