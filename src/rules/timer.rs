@@ -11,6 +11,8 @@ const BREAK_AFTER: Duration = minutes(15);
 const BREAK_AFTER_REMINDER: Duration = minutes(3);
 /// An ignored reminder comes back after this long.
 const REPEAT_AFTER: Duration = minutes(10);
+/// With no input for this long, the user may have been up for a walk.
+const MAYBE_GOT_UP: Duration = minutes(3);
 /// Stay quiet after this many reminders.
 const MAX_REMINDERS: u32 = 3;
 
@@ -55,6 +57,14 @@ struct Sitting {
     reminders: u32,
     first_reminder: Duration,
     last_reminder: Duration,
+    /// The latest time with no input that was long enough for a walk.
+    last_gap: Option<Gap>,
+}
+
+#[derive(Clone, Copy)]
+struct Gap {
+    start: Duration,
+    end: Duration,
 }
 
 impl Timer {
@@ -71,6 +81,43 @@ impl Timer {
         match &self.state {
             State::Sitting(sitting) => Some(now.saturating_sub(sitting.start)),
             State::Away { .. } => None,
+        }
+    }
+
+    /// Whether the user may have got up without the timer noticing, for
+    /// example because a video kept playing.
+    pub fn may_have_got_up(&self, now: Duration) -> bool {
+        match &self.state {
+            State::Sitting(sitting) => sitting.gap(now).is_some(),
+            State::Away { .. } => false,
+        }
+    }
+
+    /// The user says they already got up. Counts again from their return.
+    pub fn got_up(&mut self, now: Duration) -> Option<Event> {
+        let State::Sitting(sitting) = &mut self.state else {
+            return None;
+        };
+        let gap = sitting.gap(now)?;
+        let start = sitting.start;
+        // After an old gap the next reminder may be due already. Asking again
+        // right after a click would be annoying.
+        let next_reminder = (gap.end + self.remind_after).max(now + REPEAT_AFTER);
+        *sitting = Sitting {
+            start: gap.end,
+            next_reminder: Some(next_reminder),
+            ..Sitting::new(now, self.remind_after)
+        };
+        Some(Event::SittingEnded {
+            start,
+            end: gap.start,
+        })
+    }
+
+    /// The user asks for the reminder again in 10 minutes.
+    pub fn snooze(&mut self, now: Duration) {
+        if let State::Sitting(sitting) = &mut self.state {
+            sitting.next_reminder = Some(now + REPEAT_AFTER);
         }
     }
 
@@ -120,7 +167,13 @@ impl Sitting {
             reminders: 0,
             first_reminder: Duration::ZERO,
             last_reminder: Duration::ZERO,
+            last_gap: None,
         }
+    }
+
+    /// The latest gap, including one that is still going on.
+    fn gap(&self, now: Duration) -> Option<Gap> {
+        Gap::between(self.last_input, now).or(self.last_gap)
     }
 
     /// When the user left, if this moment shows that they are on a break.
@@ -143,6 +196,7 @@ impl Sitting {
     }
 
     fn record(&mut self, activity: Activity) {
+        self.last_gap = Gap::between(self.last_input, activity.last_input).or(self.last_gap);
         self.last_input = self.last_input.max(activity.last_input);
         self.last_signal = self.last_signal.max(self.last_input);
         if activity.media {
@@ -170,6 +224,12 @@ impl Sitting {
         self.reminders += 1;
         self.next_reminder = (self.reminders < MAX_REMINDERS).then_some(now + REPEAT_AFTER);
         true
+    }
+}
+
+impl Gap {
+    fn between(start: Duration, end: Duration) -> Option<Self> {
+        (end.saturating_sub(start) >= MAYBE_GOT_UP).then_some(Self { start, end })
     }
 }
 
@@ -333,6 +393,57 @@ mod tests {
         pc.idle(40);
         assert_eq!(pc.events.len(), 3);
         assert_eq!(pc.sitting_minutes(), Some(81));
+    }
+
+    #[test]
+    fn a_walk_during_a_video_can_be_corrected() {
+        let mut pc = Pc::new();
+        pc.work(36);
+        assert!(!pc.timer.may_have_got_up(pc.activity.now));
+        pc.activity.media = true;
+        pc.idle(5);
+        assert!(pc.timer.may_have_got_up(pc.activity.now));
+
+        // The click comes before the next tick sees any input.
+        let event = pc.timer.got_up(pc.activity.now);
+        assert_eq!(event, Some(ended(0, 36)));
+        assert_eq!(pc.sitting_minutes(), Some(0));
+        pc.work(35);
+        assert_eq!(pc.events, [(35, Event::Remind), (76, Event::Remind)]);
+    }
+
+    #[test]
+    fn a_walk_can_be_corrected_later() {
+        let mut pc = Pc::new();
+        pc.work(20);
+        pc.activity.media = true;
+        pc.idle(5);
+        pc.work(15);
+        let event = pc.timer.got_up(pc.activity.now);
+        assert_eq!(event, Some(ended(0, 20)));
+        assert_eq!(pc.sitting_minutes(), Some(14));
+    }
+
+    #[test]
+    fn correcting_an_old_gap_does_not_remind_right_away() {
+        let mut pc = Pc::new();
+        pc.work(1);
+        pc.idle(5);
+        pc.work(39);
+        pc.timer.got_up(pc.activity.now);
+        pc.work(9);
+        assert_eq!(pc.events.len(), 2);
+        pc.work(1);
+        assert_eq!(pc.events[2], (55, Event::Remind));
+    }
+
+    #[test]
+    fn snooze_reminds_in_10_minutes_even_after_the_last_reminder() {
+        let mut pc = Pc::new();
+        pc.work(57);
+        pc.timer.snooze(pc.activity.now);
+        pc.work(60);
+        assert_eq!(pc.events[3..], [(67, Event::Remind)]);
     }
 
     #[test]
