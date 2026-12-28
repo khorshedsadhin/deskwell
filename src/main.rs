@@ -8,7 +8,10 @@ mod signals;
 
 use std::{env, thread, time::Duration};
 
-use rules::timer::{Activity, Event, Timer};
+use rules::{
+    call::CallSound,
+    timer::{Activity, Event, Timer},
+};
 use signals::Signals;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
@@ -30,6 +33,7 @@ fn main() -> windows::core::Result<()> {
         Signals::read()?.now,
         Duration::from_secs(remind_minutes * 60),
     );
+    let mut call_sound = CallSound::default();
     let mut last_line = String::new();
     loop {
         let signals = Signals::read()?;
@@ -40,7 +44,7 @@ fn main() -> windows::core::Result<()> {
         }
 
         let was_away = timer.sitting_time(signals.now).is_none();
-        match timer.tick(activity(&signals)) {
+        match timer.tick(activity(&signals, &mut call_sound)) {
             Some(Event::Remind) => {
                 let minutes = timer.sitting_time(signals.now).map_or(0, whole_minutes);
                 println!(
@@ -64,11 +68,12 @@ fn main() -> windows::core::Result<()> {
     }
 }
 
-fn activity(signals: &Signals) -> Activity {
+fn activity(signals: &Signals, call_sound: &mut CallSound) -> Activity {
+    let muted_call = call_sound.is_call(signals.now, !signals.call_sound_apps.is_empty());
     Activity {
         now: signals.now,
         last_input: signals.last_input,
-        media: signals.video_playing || !signals.microphone_apps.is_empty(),
+        media: signals.video_playing || !signals.microphone_apps.is_empty() || muted_call,
         locked: signals.locked,
     }
 }

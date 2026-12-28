@@ -23,7 +23,7 @@ pub struct Signals {
     pub last_input: Duration,
     /// Apps using the microphone, such as `Discord.exe`.
     pub microphone_apps: Vec<String>,
-    /// Call apps playing sound. This may find a call while the user is muted.
+    /// Call apps playing sound, which can mean a call with the user muted.
     pub call_sound_apps: Vec<String>,
     pub video_playing: bool,
     pub locked: bool,
