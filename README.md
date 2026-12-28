@@ -7,7 +7,7 @@
 A lightweight Windows tray app that notices when you have been sitting at your PC for too long and reminds you to take a walk.
 
 > [!NOTE]
-> DeskWell is in early development. There is nothing to download yet. This page describes the first planned version.
+> DeskWell is in early development. It works, but there is no installer yet. For now, you can build it from source.
 
 ## Why DeskWell?
 
@@ -38,14 +38,22 @@ cd deskwell
 cargo run
 ```
 
-For now, DeskWell runs in the terminal, prints the activity it detects, and shows the reminder popup. The tray icon comes next.
+This also shows a log in the terminal. To see a reminder after 1 minute instead of 35, run `cargo run -- 1`.
 
-To see a reminder after 1 minute instead of 35, run `cargo run -- 1`.
+To install your build and start it without a terminal:
+
+```powershell
+cargo install --path . --locked
+deskwell
+```
+
+DeskWell then lives next to the clock. Click its icon to open the menu.
 
 ## Privacy
 
-- Your data stays on your PC. DeskWell sends nothing over the network.
-- DeskWell only checks whether the microphone is in use. It never listens to the sound.
+- Your data stays on your PC, in `%LOCALAPPDATA%\DeskWell`. DeskWell sends nothing over the network.
+- DeskWell only checks which apps are using the microphone or playing call sound. It never listens to the sound.
+- During the first 7 days, DeskWell keeps a small log on your PC to help tune its time limits. It contains times, detected activity, and the names of call apps.
 
 ## Why 35 minutes?
 
@@ -64,10 +72,11 @@ Ideas and bug reports are welcome. Please [open an issue](../../issues) to start
 | Path | What it does |
 |---|---|
 | `src/main.rs` | Starts the app |
-| `src/app.rs` | Connects the signals, the rules, and the popup |
+| `src/app.rs` | Connects the other parts |
 | `src/signals/` | Detects input, calls, video, and the lock screen |
 | `src/rules/` | Decides what counts as a break and when to remind. No Windows code |
-| `src/ui/` | Draws the reminder popup |
+| `src/ui/` | The reminder popup and the tray menu |
+| `src/storage.rs` | Saves the settings, the history, and the log |
 
 Before you open a pull request, run the same checks as CI:
 

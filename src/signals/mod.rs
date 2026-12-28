@@ -43,10 +43,10 @@ impl Signals {
     }
 }
 
-/// One line for the terminal.
+/// One line for the log.
 impl fmt::Display for Signals {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let has_input = self.now.saturating_sub(self.last_input) < Duration::from_secs(10);
+        let has_input = self.now.saturating_sub(self.last_input) < Duration::from_secs(60);
         write!(
             f,
             "input: {:<6} | video: {:<7} | pc: {:<8} | microphone: {:<11} | call sound: {}",

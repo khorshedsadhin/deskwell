@@ -4,5 +4,6 @@
 //! values, so hours of sitting can be tested in milliseconds.
 
 pub mod call;
+pub mod history;
 pub mod popup;
 pub mod timer;

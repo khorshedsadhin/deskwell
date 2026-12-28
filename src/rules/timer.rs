@@ -37,6 +37,7 @@ pub enum Event {
 
 pub struct Timer {
     remind_after: Duration,
+    paused_until: Option<Duration>,
     state: State,
 }
 
@@ -72,6 +73,7 @@ impl Timer {
     pub fn new(now: Duration, remind_after: Duration) -> Self {
         Self {
             remind_after,
+            paused_until: None,
             state: State::Sitting(Sitting::new(now, remind_after)),
         }
     }
@@ -82,6 +84,40 @@ impl Timer {
             State::Sitting(sitting) => Some(now.saturating_sub(sitting.start)),
             State::Away { .. } => None,
         }
+    }
+
+    /// Start and last known moment of the current sitting.
+    pub fn current_sitting(&self) -> Option<(Duration, Duration)> {
+        match &self.state {
+            State::Sitting(sitting) => Some((sitting.start, sitting.last_signal)),
+            State::Away { .. } => None,
+        }
+    }
+
+    pub fn set_remind_after(&mut self, remind_after: Duration) {
+        self.remind_after = remind_after;
+        if let State::Sitting(sitting) = &mut self.state
+            && sitting.reminders == 0
+        {
+            sitting.next_reminder = Some(sitting.start + remind_after);
+        }
+    }
+
+    /// Holds back reminders until the given time. Sitting still counts, so a
+    /// reminder that became due comes right after the pause.
+    pub fn pause(&mut self, until: Duration) {
+        self.paused_until = Some(until);
+    }
+
+    pub fn resume(&mut self) {
+        self.paused_until = None;
+    }
+
+    /// How much longer reminders are paused.
+    pub fn pause_left(&self, now: Duration) -> Option<Duration> {
+        self.paused_until?
+            .checked_sub(now)
+            .filter(|left| !left.is_zero())
     }
 
     /// Whether the user may have got up without the timer noticing, for
@@ -123,6 +159,7 @@ impl Timer {
 
     /// Call this about once a second with the current activity.
     pub fn tick(&mut self, activity: Activity) -> Option<Event> {
+        let is_paused = self.pause_left(activity.now).is_some();
         match &mut self.state {
             State::Away { since, needs_input } => {
                 let is_back = activity.last_input > *since || (activity.media && !*needs_input);
@@ -151,7 +188,7 @@ impl Timer {
                     };
                     return Some(Event::SittingEnded { start, end });
                 }
-                sitting.remind(activity.now).then_some(Event::Remind)
+                (!is_paused && sitting.remind(activity.now)).then_some(Event::Remind)
             }
         }
     }
@@ -444,6 +481,36 @@ mod tests {
         pc.timer.snooze(pc.activity.now);
         pc.work(60);
         assert_eq!(pc.events[3..], [(67, Event::Remind)]);
+    }
+
+    #[test]
+    fn a_pause_holds_back_reminders() {
+        let mut pc = Pc::new();
+        pc.work(30);
+        pc.timer.pause(pc.activity.now + minutes(60));
+        pc.work(59);
+        assert_eq!(pc.events, []);
+        pc.work(1);
+        assert_eq!(pc.events, [(90, Event::Remind)]);
+    }
+
+    #[test]
+    fn resuming_ends_a_pause_early() {
+        let mut pc = Pc::new();
+        pc.timer.pause(pc.activity.now + minutes(60));
+        pc.work(10);
+        pc.timer.resume();
+        pc.work(25);
+        assert_eq!(pc.events, [(35, Event::Remind)]);
+    }
+
+    #[test]
+    fn a_new_reminder_time_counts_from_the_start() {
+        let mut pc = Pc::new();
+        pc.work(20);
+        pc.timer.set_remind_after(minutes(45));
+        pc.work(25);
+        assert_eq!(pc.events, [(45, Event::Remind)]);
     }
 
     #[test]
