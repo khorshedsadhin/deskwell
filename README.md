@@ -7,7 +7,7 @@
 A lightweight Windows tray app that notices when you have been sitting at your PC for too long and reminds you to take a walk.
 
 > [!NOTE]
-> DeskWell is in early development. It works, but there is no installer yet. For now, you can build it from source.
+> DeskWell is new, and its time limits are still being tuned. If it gets something wrong, please [open an issue](../../issues).
 
 ## Why DeskWell?
 
@@ -26,7 +26,13 @@ DeskWell works out whether you are really at your PC, and only counts that time.
 
 ## Installation
 
-Installers will be available on the [Releases](../../releases) page, starting with the first version.
+1. Download `DeskWell-Setup` from the [latest release](../../releases/latest).
+2. Open the file. It needs Windows 10 or 11 (64-bit) and no admin rights.
+3. Click the DeskWell icon next to the clock to open the menu.
+
+Windows may show "Windows protected your PC", because the installer is not signed yet. Click **More info**, then **Run anyway**.
+
+To update, install the newer version the same way. Your settings and history are kept.
 
 ## Building from source
 

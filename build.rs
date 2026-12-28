@@ -5,5 +5,8 @@ fn main() -> std::io::Result<()> {
     winresource::WindowsResource::new()
         .set_icon("assets/deskwell.ico")
         .set_manifest_file("assets/app.manifest")
+        // Windows shows this name in Task Manager and in the startup list.
+        .set("FileDescription", "DeskWell")
+        .set("ProductName", "DeskWell")
         .compile()
 }
