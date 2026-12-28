@@ -12,16 +12,16 @@ use windows::{
 use crate::{
     clock::{LocalTime, weekday},
     rules::{
-        call::CallSound,
         history::{History, Moment},
         popup::PopupTime,
+        steady::Steady,
         timer::{Activity, Event, Timer},
     },
     signals::Signals,
     startup,
     storage::Storage,
     ui::{
-        popup::{Button, Content, Popup},
+        popup::{Button, Popup},
         tray::{Command, MenuContent, Tray},
     },
 };
@@ -37,7 +37,10 @@ struct App {
     now: Duration,
     remind_minutes: u64,
     timer: Timer,
-    call_sound: CallSound,
+    /// Tells a muted call from a notification sound.
+    call_sound: Steady,
+    /// Some apps keep the screen on for a second with no video.
+    video: Steady,
     /// Finished sittings. The current one is added when it is needed.
     history: History,
     last_save: Duration,
@@ -92,7 +95,8 @@ impl App {
             now,
             remind_minutes,
             timer: Timer::new(now, minutes(remind_minutes)),
-            call_sound: CallSound::default(),
+            call_sound: Steady::default(),
+            video: Steady::default(),
             history: History::new(storage.load_history()),
             last_save: now,
             storage,
@@ -139,11 +143,12 @@ impl App {
     fn activity(&mut self, signals: &Signals) -> Activity {
         let muted_call = self
             .call_sound
-            .is_call(signals.now, !signals.call_sound_apps.is_empty());
+            .is_steady(signals.now, !signals.call_sound_apps.is_empty());
+        let video = self.video.is_steady(signals.now, signals.video_playing);
         Activity {
             now: signals.now,
             last_input: signals.last_input,
-            media: signals.video_playing || !signals.microphone_apps.is_empty() || muted_call,
+            media: video || !signals.microphone_apps.is_empty() || muted_call,
             locked: signals.locked,
         }
     }
@@ -164,7 +169,7 @@ impl App {
                 self.timer.snooze(self.now);
             }
             Button::GotUp => {
-                self.log("Clicked: I already got up.");
+                self.log("Clicked: I got up.");
                 if let Some(Event::SittingEnded { start, end }) = self.timer.got_up(self.now) {
                     self.end_sitting(start, end);
                 }
@@ -183,15 +188,19 @@ impl App {
             return;
         }
         let sitting_time = self.timer.sitting_time(self.now).unwrap_or_default();
-        self.popup.show(Content {
-            minutes: whole_minutes(sitting_time),
-            offer_got_up: self.timer.may_have_got_up(self.now),
-        });
+        let is_new = self.popup.show(whole_minutes(sitting_time));
+        if is_new && self.popup.is_covered() {
+            self.log("Popup shown, but another window covers it.");
+        } else if is_new {
+            self.log("Popup shown.");
+        }
     }
 
     fn close_popup(&mut self) {
-        self.popup_time = None;
-        self.popup.hide();
+        if self.popup_time.take().is_some() {
+            self.popup.hide();
+            self.log("Popup hidden.");
+        }
     }
 
     /// Shows the tray menu and does what the user picks.

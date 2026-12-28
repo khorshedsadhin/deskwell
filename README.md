@@ -19,7 +19,7 @@ DeskWell works out whether you are really at your PC, and only counts that time.
 
 - **Counts real sitting time.** It looks for mouse and keyboard input, calls, and video, so watching a film still counts as sitting.
 - **Notices your breaks.** The timer starts again when you lock your PC or walk away.
-- **Reminds you gently.** A small popup appears after 35 minutes. You can change the time.
+- **Reminds you gently.** A small popup appears after 35 minutes, and comes back until you take a break. You can change the time.
 - **Shows your sitting history.** See how many hours you sat each day over the last 7 days.
 - **Stays out of the way.** It lives in the system tray, and its popup is hidden when you share your screen.
 - **Stays light.** It is a small native app, designed to use very little memory and CPU.

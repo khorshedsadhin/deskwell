@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
             Direct2D::{
                 Common::{D2D_RECT_F, D2D_SIZE_U, D2D1_COLOR_F},
@@ -41,12 +41,13 @@ use windows::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent},
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetWindowLongPtrW, HWND_TOPMOST,
-                IDC_ARROW, IsWindowVisible, LoadCursorW, MA_NOACTIVATE, RegisterClassW, SW_HIDE,
-                SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowDisplayAffinity, SetWindowLongPtrW,
-                SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WM_DISPLAYCHANGE, WM_LBUTTONDOWN,
-                WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_PAINT, WNDCLASSW,
-                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+                CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetWindowLongPtrW, GetWindowRect,
+                HWND_TOPMOST, IDC_ARROW, IsWindowVisible, LoadCursorW, MA_NOACTIVATE,
+                RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowDisplayAffinity,
+                SetWindowLongPtrW, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE,
+                WM_DISPLAYCHANGE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+                WM_PAINT, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+                WindowFromPoint,
             },
         },
     },
@@ -72,16 +73,8 @@ const WALK_ICON: &str = "\u{E805}";
 pub enum Button {
     /// "In 10 minutes"
     Snooze,
-    /// "I already got up"
+    /// "I got up"
     GotUp,
-}
-
-#[derive(Clone, Copy, Default, PartialEq)]
-pub struct Content {
-    /// How long the user has been sitting.
-    pub minutes: u64,
-    /// Whether to show the "I already got up" button.
-    pub offer_got_up: bool,
 }
 
 pub struct Popup {
@@ -91,7 +84,8 @@ pub struct Popup {
 }
 
 struct State {
-    content: Cell<Content>,
+    /// How long the user has been sitting.
+    minutes: Cell<u64>,
     hovered: Cell<Option<Button>>,
     pressed: Cell<Option<Button>>,
     clicked: Cell<Option<Button>>,
@@ -149,7 +143,7 @@ impl Popup {
     /// Creates the popup without showing it.
     pub fn new() -> Result<Self> {
         let state = Box::new(State {
-            content: Cell::default(),
+            minutes: Cell::default(),
             hovered: Cell::default(),
             pressed: Cell::default(),
             clicked: Cell::default(),
@@ -201,12 +195,14 @@ impl Popup {
         Ok(Self { window, state })
     }
 
-    /// Shows the popup, or updates it if it is already visible.
-    pub fn show(&self, content: Content) {
-        let changed = self.state.content.replace(content) != content;
+    /// Shows the popup, or updates it if it is already visible. Returns
+    /// whether it was hidden before.
+    pub fn show(&self, minutes: u64) -> bool {
+        let changed = self.state.minutes.replace(minutes) != minutes;
         // SAFETY: `window` is valid for as long as the app runs.
         unsafe {
-            if !IsWindowVisible(self.window).as_bool() {
+            let was_hidden = !IsWindowVisible(self.window).as_bool();
+            if was_hidden {
                 self.state.clicked.set(None);
                 self.state.pressed.set(None);
                 self.state.hovered.set(None);
@@ -214,6 +210,21 @@ impl Popup {
             } else if changed {
                 let _ = InvalidateRect(Some(self.window), None, false);
             }
+            was_hidden
+        }
+    }
+
+    /// Whether another window is on top of the middle of the popup.
+    pub fn is_covered(&self) -> bool {
+        let mut area = RECT::default();
+        // SAFETY: `window` is valid for as long as the app runs.
+        unsafe {
+            let _ = GetWindowRect(self.window, &mut area);
+            let middle = POINT {
+                x: (area.left + area.right) / 2,
+                y: (area.top + area.bottom) / 2,
+            };
+            WindowFromPoint(middle) != self.window
         }
     }
 
@@ -324,7 +335,7 @@ impl State {
         let scale = 96.0 / self.dpi.get();
         let x = f32::from(lparam.0 as i16) * scale;
         let y = f32::from((lparam.0 >> 16) as i16) * scale;
-        button_at(x, y, self.content.get().offer_got_up)
+        button_at(x, y)
     }
 
     fn hover(&self, window: HWND, button: Option<Button>) {
@@ -381,7 +392,6 @@ impl State {
             canvas.FillRoundedRectangle(&circle, &brush(canvas, colors.icon_background)?);
             draw_text(canvas, WALK_ICON, &self.fonts.icon, ICON, colors.icon)?;
 
-            let content = self.content.get();
             draw_text(
                 canvas,
                 "Time to get up",
@@ -391,14 +401,12 @@ impl State {
             )?;
             let text = format!(
                 "You have been sitting for {} min.\nTake a 5 minute walk.",
-                content.minutes
+                self.minutes.get()
             );
             draw_text(canvas, &text, &self.fonts.text, TEXT, colors.text)?;
 
             self.draw_button(canvas, Button::Snooze, colors)?;
-            if content.offer_got_up {
-                self.draw_button(canvas, Button::GotUp, colors)?;
-            }
+            self.draw_button(canvas, Button::GotUp, colors)?;
             canvas.EndDraw(None, None)
         }
     }
@@ -411,7 +419,7 @@ impl State {
     ) -> Result<()> {
         let (label, area) = match button {
             Button::Snooze => ("In 10 minutes", SNOOZE),
-            Button::GotUp => ("I already got up", GOT_UP),
+            Button::GotUp => ("I got up", GOT_UP),
         };
         let fill = if self.hovered.get() == Some(button) {
             colors.button_hovered
@@ -517,13 +525,13 @@ fn brush(canvas: &ID2D1HwndRenderTarget, color: u32) -> Result<ID2D1SolidColorBr
     unsafe { canvas.CreateSolidColorBrush(&to_color(color), None) }
 }
 
-fn button_at(x: f32, y: f32, offer_got_up: bool) -> Option<Button> {
+fn button_at(x: f32, y: f32) -> Option<Button> {
     let is_in = |area: D2D_RECT_F| {
         (area.left..area.right).contains(&x) && (area.top..area.bottom).contains(&y)
     };
     if is_in(SNOOZE) {
         Some(Button::Snooze)
-    } else if offer_got_up && is_in(GOT_UP) {
+    } else if is_in(GOT_UP) {
         Some(Button::GotUp)
     } else {
         None
@@ -588,10 +596,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_hidden_button_cannot_be_clicked() {
-        let (x, y) = (GOT_UP.left + 5.0, GOT_UP.top + 5.0);
-        assert!(button_at(x, y, true) == Some(Button::GotUp));
-        assert!(button_at(x, y, false).is_none());
+    fn finds_the_button_under_the_mouse() {
+        assert!(button_at(SNOOZE.left + 5.0, SNOOZE.top + 5.0) == Some(Button::Snooze));
+        assert!(button_at(GOT_UP.left + 5.0, GOT_UP.top + 5.0) == Some(Button::GotUp));
+        assert!(button_at(SNOOZE.right + 2.0, SNOOZE.top + 5.0).is_none());
     }
 
     #[test]
