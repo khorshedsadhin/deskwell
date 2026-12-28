@@ -28,6 +28,18 @@ DeskWell works out whether you are really at your PC, and only counts that time.
 
 Installers will be available on the [Releases](../../releases) page, starting with the first version.
 
+## Building from source
+
+You need Windows and [Rust](https://rustup.rs) with the MSVC toolchain.
+
+```powershell
+git clone https://github.com/khorshedsadhin/deskwell.git
+cd deskwell
+cargo run
+```
+
+For now, this prints the activity DeskWell detects on your PC. The timer and the popup come next.
+
 ## Privacy
 
 - Your data stays on your PC. DeskWell sends nothing over the network.
@@ -46,6 +58,19 @@ DeskWell is a reminder tool, not medical advice.
 ## Contributing
 
 Ideas and bug reports are welcome. Please [open an issue](../../issues) to start a discussion.
+
+| Path | What it does |
+|---|---|
+| `src/main.rs` | Starts the app |
+| `src/signals/` | Detects input, microphone use, video, and the lock screen |
+
+Before you open a pull request, run the same checks as CI:
+
+```powershell
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
 
 ## License
 
